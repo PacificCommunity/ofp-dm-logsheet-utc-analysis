@@ -2,13 +2,19 @@
 
 **Audience:** anyone using the Tufman2 Database
 
-**Applies to:** The `log` and `vms` schemas
+**Applies to:**
+
+- `log.trips_ll`, `log.trips_pl`, `log.trips_ps`, `log.trips_hl`, `log.trips_ds`, `log.trips_vn`
+- `log.sets_ll`, `log.sets_pl`, `log.sets_ps`, `log.sets_hl`, `log.sets_ds`, `log.sets_vn`
+- `log.transshipments`, `log.net_share_receives`
+
+No other table or schema is changed.
 
 ---
 
 ## 1. Read this first
 
-Dates and times used to be stored as two columns: a `datetime` holding the date, with the time of day always midnight,
+Dates and times in the log schema used to be stored as two columns: a `datetime` holding the date, with the time of day always midnight,
 and a separate `char(4)` column holding the time as `HHmm`.
 
 They are now stored as one `datetimeoffset(0)` column carrying the date, the time of day and the UTC offset together.
@@ -17,133 +23,132 @@ They are now stored as one `datetimeoffset(0)` column carrying the date, the tim
 
 ## 2. What changed
 
-### 2.1 Trip tables
+Columns changed to `datetimeoffset(0)` keep their name. They were `datetime` before and now carry the date, the time of
+day and the UTC offset.
 
-Applies to **`trips_ll`, `trips_pl`, `trips_ps`, `trips_hl`, `trips_ds`, `trips_vn`**:
+The dropped time columns (`char(4)`, `HHmm`) are folded into the date column of the same row.
 
-| Column        | Was        | Now                  | Note                                   |
-|---------------|------------|----------------------|----------------------------------------|
-| `depart_date` | `datetime` | `datetimeoffset(0)`  | now carries time of day + offset       |
-| `return_date` | `datetime` | `datetimeoffset(0)`  | now carries time of day + offset       |
-| `depart_time` | `char(4)`  | **dropped**          | folded into `depart_date`              |
-| `return_time` | `char(4)`  | **dropped**          | folded into `return_date`              |
-| `utc_origin`  | –          | `smallint` **added** | see [§3](#3-the-new-utc_origin-column) |
 
-### 2.2 Activity tables
+### 2.1 `log` tables
 
-Applies to **`sets_ll`, `sets_pl`, `sets_ps`, `sets_hl`, `sets_ds`, `sets_vn`**:
+| Table                    | Changed to `datetimeoffset(0)` | Dropped                                                                                    | Added                              |
+|--------------------------|--------------------------------|--------------------------------------------------------------------------------------------|------------------------------------|
+| `log.trips_ll`           | `depart_date`, `return_date`   | `depart_time`, `return_time`, `time_zone`, `departure_datetime_utc`, `return_datetime_utc` | `utc_origin`    |
+| `log.trips_pl`           | `depart_date`, `return_date`   | `depart_time`, `return_time`                                                               | `utc_origin`           |
+| `log.trips_ps`           | `depart_date`, `return_date`   | `depart_time`, `return_time`                                                               | `utc_origin`           |
+| `log.trips_hl`           | `depart_date`, `return_date`   | `depart_time`, `return_time`                                                               | `utc_origin`           |
+| `log.trips_ds`           | `depart_date`, `return_date`   | `depart_time`, `return_time`                                                               | `utc_origin`         |
+| `log.trips_vn`           | `depart_date`, `return_date`   | `depart_time`, `return_time`                                                               | `utc_origin`           |
+| `log.sets_ll`            | `logdate`                      | `set_time`, `log_datetime_utc`                                                             | –                                  |
+| `log.sets_pl`            | `logdate`                      |                                                                 | –                                  |
+| `log.sets_ps`            | `logdate`                      | `set_time`                                                                                 | –                                  |
+| `log.sets_hl`            | `logdate`                      | `set_time`                                                                                 | –                                  |
+| `log.sets_ds`            | `logdate`                      | `set_time`                                                                                 | –                                  |
+| `log.sets_vn`            | `logdate`                      | `set_time`                                                                                 | –                                  |
+| `log.transshipments`     | `start_date`, `end_date`       | `start_time`, `end_time`                                                                   | –                                  |
+| `log.net_share_receives` | `receive_date`                 | `receive_time`                                                                             | –                                  |
 
-| Column     | Was        | Now                 | Note                             |
-|------------|------------|---------------------|----------------------------------|
-| `logdate`  | `datetime` | `datetimeoffset(0)` | now carries time of day + offset |
-| `set_time` | `char(4)`  | **dropped**         | folded into `logdate`.           |
-
-`sets_ll` also drops `log_datetime_utc` (`datetime`) — replace with `SWITCHOFFSET(logdate, 0)`.
-
-### 2.3 Purse-seine child tables
-
-| Table                | Column         | Was        | Now                 |
-|----------------------|----------------|------------|---------------------|
-| `transshipments`     | `start_date`   | `datetime` | `datetimeoffset(0)` |
-| `transshipments`     | `end_date`     | `datetime` | `datetimeoffset(0)` |
-| `transshipments`     | `start_time`   | `char(4)`  | **dropped**         |
-| `transshipments`     | `end_time`     | `char(4)`  | **dropped**         |
-| `net_share_receives` | `receive_date` | `datetime` | `datetimeoffset(0)` |
-| `net_share_receives` | `receive_time` | `char(4)`  | **dropped**         |
-
-### 2.4 VMS tables
-
-Applies to **`vms_trips`, `vms_non_fishing_period`, `vms_trips_import`** (all in the `vms` schema):
-
-| Table                    | Column            | Was        | Now                 |
-|--------------------------|-------------------|------------|---------------------|
-| `vms_trips`              | `departure_date`  | `datetime` | `datetimeoffset(0)` |
-| `vms_trips`              | `return_date`     | `datetime` | `datetimeoffset(0)` |
-| `vms_non_fishing_period` | `start_date_time` | `datetime` | `datetimeoffset(0)` |
-| `vms_non_fishing_period` | `end_date_time`   | `datetime` | `datetimeoffset(0)` |
-| `vms_trips_import`       | `departure_date`  | `datetime` | `datetimeoffset(0)` |
-| `vms_trips_import`       | `return_date`     | `datetime` | `datetimeoffset(0)` |
-
-VMS data is inherently UTC, so every value carries a `+00:00` offset that is already correct.
-
----
 
 ## 3. The new `utc_origin` column
 
-`utc_origin` records where the stored offset came from.
+`utc_origin` records how the offset was calculated for a specific longline trip.
 
 | Value | Name               | Meaning                                                               |
 |-------|--------------------|-----------------------------------------------------------------------|
-| `0`   | None               | Offset not calculated yet. Stored as `+00:00`. Do not convert to UTC. |
-| `1`   | EReporting         | Offset supplied by the e-reporting source.                            |
-| `2`   | LinkedObserverTrip | Offset queried from a linked observer trip.                           |
-| `3`   | Coordinates        | Offset calculated from the activity's latitude/longitude.             |
-| `4`   | OriginalValueInUtc | The original data was already recorded in UTC.                        |
-| `5`   | DecisionTreeV1     | Offset queried from a decision tree, trained from observer data.      |
+| `0`   | None               | Offset not calculated yet. Stored as `+00:00`. Do not convert to UTC yet as <br/> it would return a wrong value. |
+| `1`   | VesselFlag         | Offset assumed from the vessel's flag (NC, PF and WF vessels).        |
+| `2`   | OriginalValueInUtc | The original data was already recorded in UTC. Mainly used for purse seines.                        |
+| `3`   | DecisionTreeV1     | Offset queried from a decision tree, trained from observer data.      |
+| `4`   | LinkedObserverTrip | Offset queried from a linked observer trip.                           |
+| `5`   | Coordinates        | Offset calculated from the activity's latitude/longitude.             |
 
 ## 4. Database migration and logsheet backfilling
 
-- A database migration will be executed first, it will update the existing tables with the new columns and delete the
-  old ones. A default UTC offset of 0 will be attributed.
-- The logsheet backfilling will be done through a Tufman2 scheduled task ran overnight. Each existing logsheet will have
-  utc offsets calculated from different strategies, described in the utc_origin section.
-- Any logsheet saved through the Tufman2 API will have its UTC offset calculated, if not already done via the
-  backfilling job.
+- The database migration takes a few minutes. The backfilling job starts immediately after it and calculates the UTC
+  offset of every existing logsheet in less than 2 hours. Tufman2 stays usable while the job runs.
 
 ---
 
-## 5. Conversions
+## 5. Converting and formating a datetimeoffset column
 
-How to rewrite existing queries, using `log.sets_ll` as the example. All the snippets below use the same sample row —
-before the migration it was stored as `logdate = 2025-11-04 00:00:00` plus `set_time = '0724'`, and it is now stored as:
+In order to give you an overview of the transformations you can do from this new column, you can execute this query in your favorite SQL editor :
 
+```sql
+declare @example table
+                 (
+                   datetimeoffset datetimeoffset(0)
+                 );
+insert @example
+values ('2025-11-04 07:24:00 -10:00');
+
+select datetimeoffset                    as datetimeoffset,
+       convert(date, datetimeoffset)     as date,
+       convert(time, datetimeoffset)     as time,
+       format(datetimeoffset, 'HHmm')    as formated_time,
+       convert(datetime, datetimeoffset) as datetime,
+       switchoffset(datetimeoffset, 0)   as utc,
+       datetimeoffset at time zone 'UTC' as utc_at_time_zone
+from @example;
 ```
-logdate = 2025-11-04 07:24:00 -10:00
-```
 
-### Quick reference
 
-| You need             | Before the migration   | Now                          | Result for the sample row    |
-|----------------------|------------------------|------------------------------|------------------------------|
-| Time of day (`HHmm`) | `set_time`             | `format(logdate, 'HHmm')`    | `0724`                       |
-| Local calendar date  | `logdate`              | `convert(date, logdate)`     | `2025-11-04`                 |
-| Local date and time  | `logdate` + `set_time` | `convert(datetime, logdate)` | `2025-11-04 07:24:00`        |
-| UTC instant          | `log_datetime_utc`     | `switchoffset(logdate, 0)`   | `2025-11-04 17:24:00 +00:00` |
+
+| Column           | Result                       | Meaning                                                      |
+|------------------|------------------------------|--------------------------------------------------------------|
+| `datetimeoffset` | `2025-11-04 07:24:00 -10:00` | The value as stored                                          |
+| `date`           | `2025-11-04`                 | Local calendar date      |
+| `time`           | `07:24:00.0000000`           | Local time of day, as a `time` value                         |
+| `formated_time`  | `0724`                       | Local time of day as `HHmm` text (the dropped `set_time`)    |
+| `datetime`       | `2025-11-04 07:24:00.000`    | Local date and time                                          |
+| `utc`            | `2025-11-04 17:24:00 +00:00` | UTC date and time         |
+| `utc_at_time_zone` | `2025-11-04 17:24:00 +00:00` | UTC date and time, same result written another way |
 
 ---
 
-## 6. The string-literal trap
+## 6. Comparing a datetimeoffset column to a string literal
 
 Comparing a `datetimeoffset` column against a bare string literal makes SQL Server interpret the literal at **`+00:00`**,
 and `datetimeoffset` values compare as **UTC instants**. Your filter is then evaluated against the UTC instant, not the
 local date that was actually written down.
 
-Take two logsheets on either side of new year 2024:
+Take two logsheets on either side of new year 2024, and filter them on `>= '2024-01-01'` in two ways. You can execute
+this query in your favorite SQL editor:
 
 ```sql
-declare @sets table (set_id int, logdate datetimeoffset(0));
-insert @sets values
-    (1, '2023-12-31 21:00:00 -11:00'),  -- a 2023 logsheet
-    (2, '2024-01-01 06:30:00 +13:00');  -- a 2024 logsheet
+declare @example table
+                 (
+                   id             int,
+                   datetimeoffset datetimeoffset(0)
+                 );
+insert @example
+values (1, '2023-12-31 21:00:00 -11:00'), -- a 2023 logsheet
+       (2, '2024-01-01 06:30:00 +13:00'); -- a 2024 logsheet
+
+select id,
+       datetimeoffset                                                  as datetimeoffset,
+       datetimeoffset at time zone 'UTC'                               as utc,
+       iif(datetimeoffset >= '2024-01-01', 'yes', 'no')                as returned_by_string_literal,
+       iif(convert(date, datetimeoffset) >= '2024-01-01', 'yes', 'no') as returned_by_local_date
+from @example;
 ```
 
-Filtering with a bare literal returns the **2023** logsheet (its UTC instant is `2024-01-01 08:00`):
+It returns two rows:
 
-```sql
-  select set_id from @sets where logdate >= '2024-01-01';
--- returns: 1
-```
+| `id` | `datetimeoffset`             | `utc`                        | `returned_by_string_literal` | `returned_by_local_date` |
+|------|------------------------------|------------------------------|------------------------------|--------------------------|
+| `1`  | `2023-12-31 21:00:00 -11:00` | `2024-01-01 08:00:00 +00:00` | `yes`                        | `no`                     |
+| `2`  | `2024-01-01 06:30:00 +13:00` | `2023-12-31 17:30:00 +00:00` | `no`                         | `yes`                    |
 
-Filtering on the local calendar date returns the **2024** logsheet:
+The string literal filter returns the **2023** logsheet and misses the **2024** one.
 
-```sql
-select set_id from @sets where convert(date, logdate) >= '2024-01-01';
--- returns: 2
-```
+The rule is : If you have to compare a datetimeoffset column to a string literal, convert datetimeoffset to date before.
 
-Use `convert(date, logdate)` whenever you mean the local calendar date.
+do this : ``convert(date, datetimeoffset) >= '2024-01-01'``
 
+not this : ``datetimeoffset >= '2024-01-01'``
 
 ## 7. Tufman2 reports
 
-Please note that all impacted Tufman2 reports will be manually updated before the migration.
+Please note that all impacted Tufman2 reports have already been migrated to use the ``convert(date, datetimeoffset)`` correction, 
+as wel as the ``format(datetimeoffset, 'HHmm')`` to replace the droped `set_time` columns.
+
