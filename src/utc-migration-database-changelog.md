@@ -1,23 +1,46 @@
-# Tufman2 database changelog — UTC offset migration
+# Tufman2 database changelog: logsheet dates and times with a UTC offset
 
-**Audience:** anyone using the Tufman2 Database
+## The rule to remember
 
-**Applies to:**
+Logsheet dates now carry a UTC offset. If you have to compare one of these columns to a string literal, convert it
+to a date before. Without the conversion the query still runs, but rows of the wrong day can be returned.
 
-- `log.trips_ll`, `log.trips_pl`, `log.trips_ps`, `log.trips_hl`, `log.trips_ds`, `log.trips_vn`
-- `log.sets_ll`, `log.sets_pl`, `log.sets_ps`, `log.sets_hl`, `log.sets_ds`, `log.sets_vn`
-- `log.transshipments`, `log.net_share_receives`
+```sql
+-- do this
+where convert(date, logdate) >= '2024-01-01'
 
-No other table or schema is changed.
+-- not this
+where logdate >= '2024-01-01'
+```
+
+Section 6 shows why, with an example you can run.
 
 ---
 
-## 1. Read this first
+## 1. Context
 
-Dates and times in the log schema used to be stored as two columns: a `datetime` holding the date, with the time of day always midnight,
-and a separate `char(4)` column holding the time as `HHmm`.
+Logsheet data in Tufman2 mirrors the paper logsheet, where a date and a time are written in two separate fields.
+The database followed the same layout, with two columns for every date:
 
-They are now stored as one `datetimeoffset(0)` column carrying the date, the time of day and the UTC offset together.
+- a `datetime` column holding the date only, its time of day always midnight;
+- a `char(4)` column holding the time as `HHmm`.
+
+Nothing recorded whether that time was the vessel's local time or UTC, so the same value could mean two moments
+several hours apart.
+
+This migration does two things:
+
+1. **It merges the date and the time into a single column.** Each pair becomes one `datetimeoffset(0)` column, which
+   keeps the name of the former date column. The time column is dropped.
+2. **It adds a UTC offset to every value**, which tells local time from UTC. For example,
+   `2025-11-04 07:24:00 -10:00` is 07:24 on the vessel's clock and 17:24 UTC. For existing logsheets the offset is
+   calculated by a backfilling job (section 4).
+
+The date and the time themselves are not altered: each value still reads as it was written on the logsheet, with its
+offset next to it.
+
+**What is affected.** Only the logsheet tables of the `log` schema, listed in section 2, and their audit copies in
+`z_audit`.
 
 ---
 
@@ -51,12 +74,16 @@ The dropped time columns (`char(4)`, `HHmm`) are folded into the date column of 
 
 ## 3. The new `utc_origin` column
 
-`utc_origin` records how the offset was calculated for a specific longline trip.
+Nobody types the UTC offset in. Tufman2 works it out each time a logsheet is saved, from the best information it
+has for that trip, and `utc_origin` tells you which method it used.
+
+There is one value per trip, on each of the six `log.trips_*` tables. When the sets of a trip were not all resolved
+the same way, it is the method used for most of them.
 
 | Value | Name               | Meaning                                                               |
 |-------|--------------------|-----------------------------------------------------------------------|
 | `0`   | None               | Offset not calculated yet. Stored as `+00:00`. Do not convert to UTC yet as <br/> it would return a wrong value. |
-| `1`   | VesselFlag         | Offset assumed from the vessel's flag (NC, PF and WF vessels).        |
+| `1`   | VesselFlag         | Offset assumed from the vessel's flag.        |
 | `2`   | OriginalValueInUtc | The original data was already recorded in UTC. Mainly used for purse seines.                        |
 | `3`   | DecisionTreeV1     | Offset queried from a decision tree, trained from observer data.      |
 | `4`   | LinkedObserverTrip | Offset queried from a linked observer trip.                           |
@@ -65,7 +92,7 @@ The dropped time columns (`char(4)`, `HHmm`) are folded into the date column of 
 ## 4. Database migration and logsheet backfilling
 
 - The database migration takes a few minutes. The backfilling job starts immediately after it and calculates the UTC
-  offset of every existing logsheet in less than 2 hours. Tufman2 stays usable while the job runs.
+  offset of every existing logsheet in less than 2 hours. The Tufman2 API and database stays usable while the job runs, however slowdowns can be observed.
 
 ---
 
@@ -141,11 +168,7 @@ It returns two rows:
 
 The string literal filter returns the **2023** logsheet and misses the **2024** one.
 
-The rule is : If you have to compare a datetimeoffset column to a string literal, convert datetimeoffset to date before.
-
-do this : ``convert(date, datetimeoffset) >= '2024-01-01'``
-
-not this : ``datetimeoffset >= '2024-01-01'``
+This is the reason for the rule at the top of this document: convert the column to a date before comparing it.
 
 ## 7. Tufman2 reports
 
