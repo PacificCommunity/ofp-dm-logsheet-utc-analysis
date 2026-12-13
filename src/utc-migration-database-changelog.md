@@ -1,6 +1,8 @@
 # Tufman2 database changelog: logsheet dates and times with a UTC offset
 
-## The rule to remember
+## The two things to remember
+
+### 1. Convert to a date before comparing
 
 Logsheet dates now carry a UTC offset. If you have to compare one of these columns to a string literal, convert it
 to a date before. Without the conversion the query still runs, but rows of the wrong day can be returned.
@@ -13,7 +15,23 @@ where convert(date, logdate) >= '2024-01-01'
 where logdate >= '2024-01-01'
 ```
 
-Section 6 shows why, with an example you can run.
+Section 6 explains why.
+
+### 2. The time columns are gone
+
+`set_time`, `depart_time`, `return_time` and the other `*_time` columns (`char(4)` columns with `HHmm` format) were dropped. The time
+is now part of the date column of the same row, and must be queried from it:
+
+```sql
+-- before
+select set_time from log.sets_ll
+
+-- now
+select convert(time, logdate) as set_time from log.sets_ll
+```
+
+`convert(time, logdate)` returns a `time` value. To get the former `HHmm` text, use `format(logdate, 'HHmm')`.
+Section 2 lists the dropped columns, and section 5 the other conversions.
 
 ---
 
@@ -54,7 +72,7 @@ The dropped time columns (`char(4)`, `HHmm`) are folded into the date column of 
 
 ### 2.1 `log` tables
 
-| Table                    | Changed to `datetimeoffset(0)` | Dropped                                                                                    | Added                              |
+| Table                    | `datetime` Columns changed to `datetimeoffset(0)` | Dropped columns                                                                                    | Added Columns                             |
 |--------------------------|--------------------------------|--------------------------------------------------------------------------------------------|------------------------------------|
 | `log.trips_ll`           | `depart_date`, `return_date`   | `depart_time`, `return_time`, `time_zone`, `departure_datetime_utc`, `return_datetime_utc` | `utc_origin`    |
 | `log.trips_pl`           | `depart_date`, `return_date`   | `depart_time`, `return_time`                                                               | `utc_origin`           |
@@ -74,7 +92,7 @@ The dropped time columns (`char(4)`, `HHmm`) are folded into the date column of 
 
 ## 3. The new `utc_origin` column
 
-Nobody types the UTC offset in. Tufman2 works it out each time a logsheet is saved, from the best information it
+Tufman2 calculates the UTC offset each time a logsheet is saved, from the best information it
 has for that trip, and `utc_origin` tells you which method it used.
 
 There is one value per trip, on each of the six `log.trips_*` tables. When the sets of a trip were not all resolved
@@ -118,8 +136,6 @@ select datetimeoffset                    as datetimeoffset,
 from @example;
 ```
 
-
-
 | Column           | Result                       | Meaning                                                      |
 |------------------|------------------------------|--------------------------------------------------------------|
 | `datetimeoffset` | `2025-11-04 07:24:00 -10:00` | The value as stored                                          |
@@ -134,44 +150,30 @@ from @example;
 
 ## 6. Comparing a datetimeoffset column to a string literal
 
-Comparing a `datetimeoffset` column against a bare string literal makes SQL Server interpret the literal at **`+00:00`**,
-and `datetimeoffset` values compare as **UTC instants**. Your filter is then evaluated against the UTC instant, not the
-local date that was actually written down.
+When a `datetimeoffset` column is compared to a string literal, SQL Server converts both sides to UTC before comparing:
 
-Take two logsheets on either side of new year 2024, and filter them on `>= '2024-01-01'` in two ways. You can execute
-this query in your favorite SQL editor:
+1. the string literal is read as midnight UTC, so `'2024-01-01'` becomes `2024-01-01 00:00:00 +00:00`;
+2. each stored value is brought to UTC by applying its offset.
 
-```sql
-declare @example table
-                 (
-                   id             int,
-                   datetimeoffset datetimeoffset(0)
-                 );
-insert @example
-values (1, '2023-12-31 21:00:00 -11:00'), -- a 2023 logsheet
-       (2, '2024-01-01 06:30:00 +13:00'); -- a 2024 logsheet
+The filter therefore compares UTC times, not the date written on the logsheet.
 
-select id,
-       datetimeoffset                                                  as datetimeoffset,
-       datetimeoffset at time zone 'UTC'                               as utc,
-       iif(datetimeoffset >= '2024-01-01', 'yes', 'no')                as returned_by_string_literal,
-       iif(convert(date, datetimeoffset) >= '2024-01-01', 'yes', 'no') as returned_by_local_date
-from @example;
-```
+Take `logdate >= '2024-01-01'` and two logsheets on either side of new year 2024:
 
-It returns two rows:
+| Logsheet    | Stored value                 | Stored value in UTC          | Compared with                   | Result                                   |
+|-------------|------------------------------|------------------------------|---------------------------------|------------------------------------------|
+| 31 Dec 2023 | `2023-12-31 21:00:00 -11:00` | `2024-01-01 08:00:00 +00:00` | `>= 2024-01-01 00:00:00 +00:00` | Returned, although it is a 2023 logsheet |
+| 1 Jan 2024  | `2024-01-01 06:30:00 +13:00` | `2023-12-31 17:30:00 +00:00` | `>= 2024-01-01 00:00:00 +00:00` | Missed, although it is a 2024 logsheet   |
 
-| `id` | `datetimeoffset`             | `utc`                        | `returned_by_string_literal` | `returned_by_local_date` |
-|------|------------------------------|------------------------------|------------------------------|--------------------------|
-| `1`  | `2023-12-31 21:00:00 -11:00` | `2024-01-01 08:00:00 +00:00` | `yes`                        | `no`                     |
-| `2`  | `2024-01-01 06:30:00 +13:00` | `2023-12-31 17:30:00 +00:00` | `no`                         | `yes`                    |
+With `convert(date, logdate) >= '2024-01-01'`, the offset is left out and only the date written on the logsheet is
+compared:
 
-The string literal filter returns the **2023** logsheet and misses the **2024** one.
-
-This is the reason for the rule at the top of this document: convert the column to a date before comparing it.
+| Logsheet    | Stored value                 | Converted to a date | Compared with   | Result       |
+|-------------|------------------------------|---------------------|-----------------|--------------|
+| 31 Dec 2023 | `2023-12-31 21:00:00 -11:00` | `2023-12-31`        | `>= 2024-01-01` | Not returned |
+| 1 Jan 2024  | `2024-01-01 06:30:00 +13:00` | `2024-01-01`        | `>= 2024-01-01` | Returned     |
 
 ## 7. Tufman2 reports
 
 Please note that all impacted Tufman2 reports have already been migrated to use the ``convert(date, datetimeoffset)`` correction, 
-as wel as the ``format(datetimeoffset, 'HHmm')`` to replace the droped `set_time` columns.
+as well as the ``format(datetimeoffset, 'HHmm')`` to replace the droped `set_time` columns.
 
