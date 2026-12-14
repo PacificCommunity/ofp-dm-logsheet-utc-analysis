@@ -57,9 +57,6 @@ This migration does two things:
 The date and the time themselves are not altered: each value still reads as it was written on the logsheet, with its
 offset next to it.
 
-**What is affected.** Only the logsheet tables of the `log` schema, listed in section 2, and their audit copies in
-`z_audit`.
-
 ---
 
 ## 2. What changed
@@ -95,9 +92,6 @@ The dropped time columns (`char(4)`, `HHmm`) are folded into the date column of 
 Tufman2 calculates the UTC offset each time a logsheet is saved, from the best information it
 has for that trip, and `utc_origin` tells you which method it used.
 
-There is one value per trip, on each of the six `log.trips_*` tables. When the sets of a trip were not all resolved
-the same way, it is the method used for most of them.
-
 | Value | Name               | Meaning                                                               |
 |-------|--------------------|-----------------------------------------------------------------------|
 | `0`   | None               | Offset not calculated yet. Stored as `+00:00`. Do not convert to UTC yet as <br/> it would return a wrong value. |
@@ -106,11 +100,6 @@ the same way, it is the method used for most of them.
 | `3`   | DecisionTreeV1     | Offset queried from a decision tree, trained from observer data.      |
 | `4`   | LinkedObserverTrip | Offset queried from a linked observer trip.                           |
 | `5`   | Coordinates        | Offset calculated from the activity's latitude/longitude.             |
-
-## 4. Database migration and logsheet backfilling
-
-- The database migration takes a few minutes. The backfilling job starts immediately after it and calculates the UTC
-  offset of every existing logsheet in less than 2 hours. The Tufman2 API and database stays usable while the job runs, however slowdowns can be observed.
 
 ---
 
@@ -172,8 +161,4 @@ compared:
 | 31 Dec 2023 | `2023-12-31 21:00:00 -11:00` | `2023-12-31`        | `>= 2024-01-01` | Not returned |
 | 1 Jan 2024  | `2024-01-01 06:30:00 +13:00` | `2024-01-01`        | `>= 2024-01-01` | Returned     |
 
-## 7. Tufman2 reports
-
-Please note that all impacted Tufman2 reports have already been migrated to use the ``convert(date, datetimeoffset)`` correction, 
-as well as the ``format(datetimeoffset, 'HHmm')`` to replace the droped `set_time` columns.
 
